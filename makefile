@@ -20,6 +20,8 @@ SPARK_KAFKA_PKG  ?= org.apache.spark:spark-sql-kafka-0-10_2.13:4.3.0
 ALL_DATASETS     := chapman mitbih peco transfer ptbxl
 DATASET          ?= chapman
 PIPELINE         ?= A
+WAVELET          ?= 0
+WAVELET_FLAG     := $(if $(filter 1,$(WAVELET)),--include-wavelet,)
 MAX_RECORDS      ?= 2000
 EPOCHS           ?= 15
 MONGO_BATCH_SIZE ?= 50
@@ -53,9 +55,10 @@ help:
 	@echo "  make setup-force               - Force-run setup_workspace.sh"
 	@echo "  make bench-all                 - Ensure env & services, then stream, process, and validate all 5 datasets"
 	@echo "  make bench DATASET=<name>      - Run one or more datasets (e.g. DATASET='mitbih peco')"
+	@echo "  make bench DATASET='chapman mitbih' WAVELET=1 - Compare A/B/C"
 	@echo "  make validate DATASET=<name>   - Run PyTorch/DSP validator only (MongoDB required; Kafka/Spark not needed)"
 	@echo "  make spark                     - Start Spark Structured Streaming consumer standalone"
-	@echo "  make simulate DATASET=x PIPELINE=A|B - Run Async Stream Simulator standalone"
+	@echo "  make simulate DATASET=x PIPELINE=A|B|C - Run Async Stream Simulator standalone"
 	@echo "  make status                    - Show MongoDB document counts by dataset and pipeline"
 	@echo "  make format                    - Format all Python files in place using Ruff (AST-preserving)"
 	@echo "  make format-check              - Preview Ruff formatting diffs without modifying any files"
@@ -191,10 +194,10 @@ check-services: check-java check-mongo check-kafka
 all: install setup check-services bench-all
 
 bench-all: install check-services
-	PYTHONPATH=. $(PYTHON) run_benchmarks.py --datasets $(ALL_DATASETS)
+	PYTHONPATH=. $(PYTHON) run_benchmarks.py --datasets $(ALL_DATASETS) $(WAVELET_FLAG)
 
 bench: install check-services
-	PYTHONPATH=. $(PYTHON) run_benchmarks.py --datasets $(DATASET)
+	PYTHONPATH=. $(PYTHON) run_benchmarks.py --datasets $(DATASET) $(WAVELET_FLAG)
 
 # 4. Independent Component Execution
 validate: install check-mongo

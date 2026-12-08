@@ -4,6 +4,14 @@ A modular big-data streaming architecture and benchmarking suite designed to eva
 
 This project compares a raw-ingestion baseline (**Pipeline A**) against an edge-compressed pipeline (**Pipeline B**) across five heterogeneous ECG datasets using **Apache Kafka**, **PySpark Structured Streaming**, **MongoDB**, and **PyTorch**.
 
+## Optional Wavelet Comparison (Pipeline C)
+
+Pipeline C implements a simplified four-level Haar discrete wavelet transform. It keeps the approximation coefficients and the largest detail coefficients per lead (25% total coefficient budget by default), encodes the sparse coefficient matrix as compressed binary data, and embeds it as Base64 in the JSON payload. Spark reconstructs the original number of samples before normalization. This gives a transmission-compression baseline; it is not expected to halve MongoDB storage because the reconstructed waveform is stored at its original sampling rate. The method is inspired by wavelet ECG compression research, not a reproduction of a particular paper.
+
+Run `make bench DATASET="chapman mitbih" WAVELET=1` to compare all three pipelines. The runner replaces the existing local `results/`, streaming checkpoints, Kafka topic and benchmark MongoDB collection; back up any previous results and use an isolated benchmark environment. Waveform validation writes the regular A/B JSON and a separate A/C `_wavelet.json` file using shared A/B/C record IDs. Classification trains separately with the same seed and split where possible. The original A/B command remains unchanged.
+
+Run `python -m unittest test_wavelet_processor` for codec tests.
+
 ## Architecture Overview
 
 Both pipelines stream standardized 10-second ECG chunks from simulated IoT edge nodes through Kafka and Spark into MongoDB, where an offline validator measures signal fidelity and downstream machine learning utility.

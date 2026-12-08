@@ -73,6 +73,7 @@ def main():
         choices=DATASETS,
         help="Space-separated list of datasets to benchmark.",
     )
+    parser.add_argument("--include-wavelet", action="store_true", help="Also benchmark Pipeline C")
     args = parser.parse_args()
     print("=" * 80)
     print("STARTING ECG PIPELINE AUTOMATED BENCHMARK SUITE (KAFKA EDITION)")
@@ -91,7 +92,7 @@ def main():
         # Wipe MongoDB once per dataset so Pipeline A and Pipeline B coexist for validation
         wipe_mongo()
 
-        for pipeline in PIPELINES:
+        for pipeline in PIPELINES + ["C"] if args.include_wavelet else PIPELINES:
             print(f"\n{'-' * 80}")
             print(f"Testing Dataset: {dataset.upper()} | Pipeline: {pipeline}")
             print(f"{'-' * 80}")
@@ -187,12 +188,18 @@ def main():
             except subprocess.TimeoutExpired:
                 spark_process.kill()
 
-        # Run offline information preservation validation once both A and B are stored
+        # Compare against the same raw windows; with C enabled, require shared A/B/C IDs.
         print(f"\nRunning Information Preservation Validator for {dataset.upper()}...")
-        subprocess.run(
-            ["python", "src/ml_consumer/pytorch_validator.py", "--dataset", dataset],
-            env=env,
-        )
+        for comparison in ["B", "C"] if args.include_wavelet else ["B"]:
+            validator_cmd = [
+                "python",
+                "src/ml_consumer/pytorch_validator.py",
+                "--dataset",
+                dataset,
+            ]
+            if args.include_wavelet:
+                validator_cmd.extend(["--comparison-pipeline", comparison, "--match-all"])
+            subprocess.run(validator_cmd, env=env, check=args.include_wavelet)
 
     print("\n" + "=" * 80)
     print("BENCHMARKING COMPLETE.")

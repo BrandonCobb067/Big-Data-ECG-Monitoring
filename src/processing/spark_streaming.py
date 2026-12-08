@@ -3,7 +3,7 @@ Central big-data compute layer for PySpark Structured Streaming.
 """
 
 from pyspark.sql import SparkSession
-from pyspark.sql.functions import col, from_json, pandas_udf
+from pyspark.sql.functions import col, from_json, pandas_udf, when
 from pyspark.sql.types import (
     StructType,
     StructField,
@@ -16,6 +16,7 @@ import pandas as pd
 import numpy as np
 
 from src.database.mongo_writer import spark_mongo_sink
+from src.edge.wavelet_processor import reconstruct_wavelet
 
 # Defines the schema matching the JSON payload sent from stream_simulator.py
 payload_schema = StructType(
@@ -28,8 +29,19 @@ payload_schema = StructType(
         StructField("original_fs", IntegerType(), True),
         StructField("transmitted_fs", IntegerType(), True),
         StructField("data", ArrayType(ArrayType(FloatType())), True),
+        StructField("wavelet_data", StringType(), True),
     ]
 )
+
+
+@pandas_udf(ArrayType(ArrayType(FloatType())))
+def decode_wavelet_udf(payload_series: pd.Series) -> pd.Series:
+    """Reconstruct Pipeline C ECG data before normalization."""
+    return payload_series.apply(
+        lambda payload: (
+            reconstruct_wavelet(payload).tolist() if isinstance(payload, str) and payload else None
+        )
+    )
 
 
 @pandas_udf(ArrayType(ArrayType(FloatType())))
@@ -93,7 +105,13 @@ def start_streaming_job():
     )
 
     # 3. Execute parallelized statistical transformations and drop raw duplicate array
-    processed_stream = parsed_stream.withColumn(
+    decoded_stream = parsed_stream.withColumn(
+        "data",
+        when(col("pipeline_mode") == "C", decode_wavelet_udf(col("wavelet_data"))).otherwise(
+            col("data")
+        ),
+    ).drop("wavelet_data")
+    processed_stream = decoded_stream.withColumn(
         "normalized_data", z_score_normalize_udf(col("data"))
     ).drop("data")
 

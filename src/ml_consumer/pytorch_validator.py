@@ -134,6 +134,8 @@ def run_pytorch_validation(
     labels: List[str],
     epochs: int = 15,
     batch_size: int = 32,
+    comparison_pipeline: str = "B",
+    seed: int | None = None,
 ) -> Dict:
     """
     Trains 1D-CNN on Pipeline A (train split) and evaluates on both
@@ -173,6 +175,8 @@ def run_pytorch_validation(
         test_b_ds, batch_size=batch_size, shuffle=False, pin_memory=use_pin_memory
     )
 
+    if seed is not None:
+        torch.manual_seed(seed)
     model = ECGClassifier1DCNN(in_channels=X_a.shape[1], num_classes=num_classes).to(device)
     criterion = nn.CrossEntropyLoss()
     optimizer = torch.optim.Adam(model.parameters(), lr=1e-3)
@@ -198,10 +202,10 @@ def run_pytorch_validation(
         "num_classes": num_classes,
         "test_samples": len(test_idx),
         "pipeline_a_accuracy": round(acc_a, 4),
-        "pipeline_b_accuracy": round(acc_b, 4),
+        f"pipeline_{comparison_pipeline.lower()}_accuracy": round(acc_b, 4),
         "accuracy_delta": round(acc_a - acc_b, 4),
         "pipeline_a_macro_f1": round(f1_a, 4),
-        "pipeline_b_macro_f1": round(f1_b, 4),
+        f"pipeline_{comparison_pipeline.lower()}_macro_f1": round(f1_b, 4),
         "macro_f1_delta": round(f1_a - f1_b, 4),
     }
 
@@ -209,7 +213,13 @@ def run_pytorch_validation(
 # 3. Bounded-Memory MongoDB Batch Streamer & Orchestrator
 
 
-def get_shared_record_ids(col: Collection, dataset: str, max_records: int) -> List[str]:
+def get_shared_record_ids(
+    col: Collection,
+    dataset: str,
+    max_records: int,
+    comparison_pipeline: str = "B",
+    match_all: bool = False,
+) -> List[str]:
     """Fetches only record_id strings (no waveform payloads) to find paired A/B IDs."""
     id_proj = {"record_id": 1, "_id": 0}
 
@@ -218,17 +228,24 @@ def get_shared_record_ids(col: Collection, dataset: str, max_records: int) -> Li
         query_a["dataset"] = dataset
 
     ids_a = [
-        d["record_id"] for d in col.find(query_a, id_proj).limit(max_records) if d.get("record_id")
+        d["record_id"]
+        for d in (
+            col.find(query_a, id_proj).sort("record_id", 1)
+            if match_all
+            else col.find(query_a, id_proj)
+        ).limit(max_records)
+        if d.get("record_id")
     ]
     if not ids_a:
         return []
 
-    query_b = {"pipeline_mode": "B", "record_id": {"$in": ids_a}}
-    if dataset:
-        query_b["dataset"] = dataset
-
-    ids_b = {d["record_id"] for d in col.find(query_b, id_proj) if d.get("record_id")}
-    return sorted(set(ids_a) & ids_b)
+    shared = set(ids_a)
+    for pipeline in ["B", "C"] if match_all else [comparison_pipeline]:
+        query = {"pipeline_mode": pipeline, "record_id": {"$in": ids_a}}
+        if dataset:
+            query["dataset"] = dataset
+        shared &= {d["record_id"] for d in col.find(query, id_proj) if d.get("record_id")}
+    return sorted(shared)
 
 
 def iter_paired_batches(
@@ -236,6 +253,7 @@ def iter_paired_batches(
     dataset: str,
     shared_ids: List[str],
     mongo_batch_size: int = 50,
+    comparison_pipeline: str = "B",
 ) -> Iterator[List[Tuple[Dict, Dict]]]:
     """Yields small batches of matched (doc_a, doc_b) pairs to keep peak RAM bounded."""
     projection = {
@@ -250,7 +268,7 @@ def iter_paired_batches(
         batch_ids = shared_ids[start : start + mongo_batch_size]
 
         query_a = {"pipeline_mode": "A", "record_id": {"$in": batch_ids}}
-        query_b = {"pipeline_mode": "B", "record_id": {"$in": batch_ids}}
+        query_b = {"pipeline_mode": comparison_pipeline, "record_id": {"$in": batch_ids}}
         if dataset:
             query_a["dataset"] = dataset
             query_b["dataset"] = dataset
@@ -278,23 +296,32 @@ def validate_dataset(
     max_records: int = 2000,
     epochs: int = 15,
     mongo_batch_size: int = 50,
+    comparison_pipeline: str = "B",
+    match_all: bool = False,
 ) -> Dict:
     client = MongoClient(config.MONGO_URI)
     try:
         col = client[config.MONGO_DB_NAME][config.MONGO_COLLECTION_NAME]
-        shared_ids = get_shared_record_ids(col, dataset, max_records=max_records)
+        shared_ids = get_shared_record_ids(
+            col,
+            dataset,
+            max_records=max_records,
+            comparison_pipeline=comparison_pipeline,
+            match_all=match_all,
+        )
         if not shared_ids:
             raise RuntimeError(
-                f"No paired A/B records found in MongoDB for dataset='{dataset}'. "
-                "Verify that record_id is populated and MongoDB is not wiped between Pipeline A and B."
+                f"No paired A/{comparison_pipeline} records found in MongoDB for dataset='{dataset}'. "
+                "Verify that record_id is populated and MongoDB is not wiped between pipelines."
             )
 
         total_ids = len(shared_ids)
         print(
-            f"Found {total_ids} paired A/B records for '{dataset}'. Streaming in batches of {mongo_batch_size}..."
+            f"Found {total_ids} paired A/{comparison_pipeline} records for '{dataset}'. Streaming in batches of {mongo_batch_size}..."
         )
 
         prd_raw_list, prd_hp_list, pearson_list, hr_err_list = [], [], [], []
+        symmetric_prd, symmetric_pearson, raw_pearson = [], [], []
         ml_labels: List[str] = []
         target_shape = None
         X_a = None
@@ -303,7 +330,11 @@ def validate_dataset(
         paired_count = 0
 
         for batch_pairs in iter_paired_batches(
-            col, dataset, shared_ids, mongo_batch_size=mongo_batch_size
+            col,
+            dataset,
+            shared_ids,
+            mongo_batch_size=mongo_batch_size,
+            comparison_pipeline=comparison_pipeline,
         ):
             for doc_a, doc_b in batch_pairs:
                 sig_a = np.nan_to_num(
@@ -320,7 +351,11 @@ def validate_dataset(
                     sig_b = sig_b[:, np.newaxis]
 
                 # Reconstruct Pipeline B back to Pipeline A's exact sample count
-                sig_b_up = resample(sig_b, sig_a.shape[0], axis=0).astype(np.float32)
+                sig_b_up = (
+                    sig_b
+                    if sig_b.shape[0] == sig_a.shape[0]
+                    else resample(sig_b, sig_a.shape[0], axis=0).astype(np.float32)
+                )
 
                 # Baseline-corrected copy of A for fair comparison against B's 0.5 Hz highpass
                 sig_a_hp = highpass_baseline_correct(sig_a, fs_a)
@@ -328,6 +363,11 @@ def validate_dataset(
                 prd_raw_list.append(compute_prd(sig_a, sig_b_up))
                 prd_hp_list.append(compute_prd(sig_a_hp, sig_b_up))
                 pearson_list.append(compute_pearson(sig_a_hp, sig_b_up))
+                if match_all or comparison_pipeline == "C":
+                    sig_b_hp = highpass_baseline_correct(sig_b_up, fs_a)
+                    symmetric_prd.append(compute_prd(sig_a_hp, sig_b_hp))
+                    symmetric_pearson.append(compute_pearson(sig_a_hp, sig_b_hp))
+                    raw_pearson.append(compute_pearson(sig_a, sig_b_up))
 
                 hr_a = estimate_hr_bpm(sig_a_hp[:, 0], fs_a)
                 hr_b = estimate_hr_bpm(sig_b_up[:, 0], fs_a)
@@ -355,10 +395,19 @@ def validate_dataset(
         client.close()
 
     if paired_count == 0:
-        raise RuntimeError(f"No valid paired A/B waveforms loaded for dataset='{dataset}'.")
+        raise RuntimeError(
+            f"No valid paired A/{comparison_pipeline} waveforms loaded for dataset='{dataset}'."
+        )
 
     pytorch_results = (
-        run_pytorch_validation(X_a[:ml_count], X_b[:ml_count], ml_labels, epochs=epochs)
+        run_pytorch_validation(
+            X_a[:ml_count],
+            X_b[:ml_count],
+            ml_labels,
+            epochs=epochs,
+            comparison_pipeline=comparison_pipeline,
+            seed=42 if match_all else None,
+        )
         if ml_count > 0 and X_a is not None and X_b is not None
         else {
             "skipped": True,
@@ -369,17 +418,30 @@ def validate_dataset(
     report = {
         "dataset": dataset,
         "paired_records": paired_count,
+        "comparison_pipeline": comparison_pipeline,
+        "matched_all_pipelines": match_all,
         "signal_fidelity": {
             "mean_prd_vs_raw_pct": round(float(np.mean(prd_raw_list)), 3),
             "mean_prd_vs_baseline_corrected_pct": round(float(np.mean(prd_hp_list)), 3),
             "mean_pearson_r": round(float(np.mean(pearson_list)), 4),
             "mean_hr_error_bpm": round(float(np.mean(hr_err_list)), 3) if hr_err_list else None,
+            "valid_hr_pairs": len(hr_err_list),
         },
         "pytorch_classification": pytorch_results,
     }
 
+    if symmetric_prd:
+        report["signal_fidelity"].update(
+            {
+                "mean_prd_both_baseline_corrected_pct": round(float(np.mean(symmetric_prd)), 3),
+                "mean_pearson_both_baseline_corrected": round(float(np.mean(symmetric_pearson)), 4),
+                "mean_pearson_vs_raw": round(float(np.mean(raw_pearson)), 4),
+            }
+        )
+
     os.makedirs("./results", exist_ok=True)
-    out_path = f"./results/validation_{dataset}.json"
+    suffix = "" if comparison_pipeline == "B" else "_wavelet"
+    out_path = f"./results/validation_{dataset}{suffix}.json"
     with open(out_path, "w") as f:
         json.dump(report, f, indent=2)
 
@@ -390,7 +452,7 @@ def validate_dataset(
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(
-        description="Validate ECG Information Preservation (Pipeline A vs B)"
+        description="Validate ECG Information Preservation (Pipeline A vs B or C)"
     )
     parser.add_argument("--dataset", type=str, required=True, help="Dataset name stored in MongoDB")
     parser.add_argument("--max_records", type=int, default=2000, help="Max paired records to load")
@@ -401,6 +463,8 @@ if __name__ == "__main__":
         default=50,
         help="Records per MongoDB fetch batch",
     )
+    parser.add_argument("--comparison-pipeline", choices=["B", "C"], default="B")
+    parser.add_argument("--match-all", action="store_true", help="Require common A/B/C record IDs")
     args = parser.parse_args()
 
     validate_dataset(
@@ -408,4 +472,6 @@ if __name__ == "__main__":
         max_records=args.max_records,
         epochs=args.epochs,
         mongo_batch_size=args.mongo_batch_size,
+        comparison_pipeline=args.comparison_pipeline,
+        match_all=args.match_all,
     )

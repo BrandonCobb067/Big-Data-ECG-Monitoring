@@ -14,6 +14,7 @@ from aiokafka import AIOKafkaProducer
 
 import src.config as config
 from src.edge.edge_processor import process_edge_chunk
+from src.edge.wavelet_processor import process_wavelet_chunk
 from src.models.ecg_record import ECGRecord
 from src.readers.base_reader import BaseReader
 
@@ -126,6 +127,10 @@ async def virtual_edge_node(
                 )
                 payload["data"] = np.round(np.asarray(processed_samples, dtype=np.float64), 4)
                 payload["transmitted_fs"] = actual_fs
+
+            elif pipeline_mode == "C":
+                payload["wavelet_data"] = await process_wavelet_chunk(samples_arr)
+                payload["transmitted_fs"] = int(ecg_record.sample_rate)
 
             # Compact JSON encoding keeps 12-lead chunks well under Kafka's 1 MB limit
             serialized_data = json.dumps(payload, cls=NumpyEncoder, separators=(",", ":"))
@@ -255,8 +260,8 @@ if __name__ == "__main__":
         "--pipeline",
         type=str,
         required=True,
-        choices=["A", "B"],
-        help="Select Pipeline A (Raw Baseline) or Pipeline B (Edge-Assisted).",
+        choices=["A", "B", "C"],
+        help="Select Pipeline A (Raw), B (Edge-Assisted), or C (Wavelet).",
     )
 
     args = parser.parse_args()
