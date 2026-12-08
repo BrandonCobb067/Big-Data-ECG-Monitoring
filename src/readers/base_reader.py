@@ -1,5 +1,6 @@
 from abc import ABC, abstractmethod
 
+
 class BaseReader(ABC):
     @abstractmethod
     def yield_chunks(self):

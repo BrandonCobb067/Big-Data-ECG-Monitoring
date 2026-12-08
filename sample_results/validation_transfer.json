@@ -1,0 +1,14 @@
+{
+  "dataset": "transfer",
+  "paired_records": 354,
+  "signal_fidelity": {
+    "mean_prd_vs_raw_pct": 43.571,
+    "mean_prd_vs_baseline_corrected_pct": 37.023,
+    "mean_pearson_r": 0.9219,
+    "mean_hr_error_bpm": 14.665
+  },
+  "pytorch_classification": {
+    "skipped": true,
+    "reason": "No ground-truth labels found in MongoDB documents."
+  }
+}

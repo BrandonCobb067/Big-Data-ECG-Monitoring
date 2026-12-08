@@ -5,11 +5,9 @@ from src.readers.base_reader import BaseReader
 from src.models.ecg_record import ECGRecord
 from src.utils import extract_record_id, get_sorted_zip_entries
 
+
 class PTBXLReader(BaseReader):
-    LEADS = [
-            "I", "II", "III", "AVL", "AVR", "AVF",
-            "V1", "V2", "V3", "V4", "V5", "V6"
-        ]
+    LEADS = ["I", "II", "III", "AVL", "AVR", "AVF", "V1", "V2", "V3", "V4", "V5", "V6"]
 
     def __init__(self, raw_zip_path: str):
         # Initialization accepting the specific raw dataset file path
@@ -17,11 +15,11 @@ class PTBXLReader(BaseReader):
 
     def yield_chunks(self):
         """
-        Streams 10-second (5000 sample) chunks from teh PTB-XL zip archive. 
+        Streams 10-second (5000 sample) chunks from teh PTB-XL zip archive.
         Targets the records500/ directory for 500 Hz sampling
         """
         sample_rate = 500
-        expected_samples = 5000 # 10 seconds * 500 Hz
+        expected_samples = 5000  # 10 seconds * 500 Hz
         target_folder = "records500/"
 
         with zipfile.ZipFile(self.raw_zip_path, "r") as source:
@@ -29,7 +27,11 @@ class PTBXLReader(BaseReader):
             entries = get_sorted_zip_entries(source)
 
             for entry in entries:
-                if entry.is_dir() or target_folder not in entry.filename or not entry.filename.endswith(".dat"):
+                if (
+                    entry.is_dir()
+                    or target_folder not in entry.filename
+                    or not entry.filename.endswith(".dat")
+                ):
                     continue
 
                 # Extract ID and strip the _hr.dat extension
@@ -48,7 +50,7 @@ class PTBXLReader(BaseReader):
 
                     samples = []
                     # Group the flattened 1D array into rows of 12 leads
-                    for i in range (expected_samples):
+                    for i in range(expected_samples):
                         row = list(unpacked_data[i * 12 : (i + 1) * 12])
                         # PTB-XL resolution is 1UV/LSB, so standard float casting maps directly to microvolts
                         samples.append([float(val) for val in row])
@@ -58,5 +60,5 @@ class PTBXLReader(BaseReader):
                         sample_rate=sample_rate,
                         leads=self.LEADS.copy(),
                         units="uV",
-                        samples=samples
+                        samples=samples,
                     )

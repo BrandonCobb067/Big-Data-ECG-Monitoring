@@ -1,6 +1,8 @@
 * text=auto
+*.py text eol=lf
 *.java text eol=lf
+*.sh text eol=lf
 *.md text eol=lf
 *.tsv text eol=lf
-
-*.py text eol=lf
+*.toml text eol=lf
+makefile text eol=lf

@@ -15,7 +15,7 @@ data/*
 # Ignores structure determining script 
 ziptree.sh
 
-# Ignores results folder
+# Ignores results folder and spark checkpoint
 results/
 spark_checkpoints/
 

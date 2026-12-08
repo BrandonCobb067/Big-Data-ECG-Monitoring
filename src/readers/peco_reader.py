@@ -1,9 +1,17 @@
 import re
+import struct
 import zipfile
 from pathlib import Path
 from src.readers.base_reader import BaseReader
 from src.models.ecg_record import ECGRecord
-from src.utils import get_sorted_zip_entries, extract_record_id, read_zip_wfdb_header, decode212, digital_to_microvolts
+from src.utils import (
+    get_sorted_zip_entries,
+    extract_record_id,
+    read_zip_wfdb_header,
+    decode212,
+    digital_to_microvolts,
+)
+
 
 class PecoReader(BaseReader):
     def __init__(self, raw_zip_path: str):
@@ -18,7 +26,7 @@ class PecoReader(BaseReader):
             entries = {entry.filename: entry for entry in sorted_list}
 
             for filename, entry in entries.items():
-                # Target the ECG_DAT subdrectory, ignoring PCG data
+                # Target the ECG_DAT subdirectory, ignoring PCG data
                 if not filename.endswith(".hea") or "ECG_DAT/" not in filename:
                     continue
 
@@ -34,17 +42,17 @@ class PecoReader(BaseReader):
 
                 if not lines:
                     continue
-   
+
                 # Parse the primary header line
                 header = lines[0].split()
-                
+
                 # Ensure header has enough columns (Name, Signals, SampleRate, SampleCount)
                 if len(header) < 4:
                     continue
-                    
+
                 sample_rate = int(header[2])
                 sample_count = int(header[3])
-                chunk_size = sample_rate * 10 
+                chunk_size = sample_rate * 10
 
                 if len(lines) < 2:
                     continue
@@ -55,8 +63,9 @@ class PecoReader(BaseReader):
                 if len(channel_info) < 3:
                     continue
 
+                wfdb_format = channel_info[1].split("+")[0]
                 raw_gain = channel_info[2].strip()
-                gain = float(re.split(r'[\(/]', raw_gain)[0]) 
+                gain = float(re.split(r"[\(/]", raw_gain)[0])
 
                 if len(channel_info) > 4:
                     baseline = int(channel_info[4])
@@ -75,23 +84,31 @@ class PecoReader(BaseReader):
                 with source.open(entries[dat_filename]) as df:
                     packed_samples = df.read()
 
-                if len(packed_samples) < sample_count * 1.5: 
-                    continue
-
-                # Decode the 1-channel Format 212 signal
-                # Two consecutive samples of the same channel are packed in one 3-byte frame
                 full_samples = []
-                for sample_idx in range(sample_count):
-                    frame = sample_idx // 2
-                    sub_channel = sample_idx % 2
-                    
-                    # Protect against out of range errors from malformed sample counts
-                    if frame * 3 + 2 >= len(packed_samples):
-                        break
-                        
-                    digital_value = decode212(packed_samples, frame, sub_channel)
-                    value = digital_to_microvolts(digital_value, baseline, gain)
-                    full_samples.append([value])
+                if wfdb_format == "16":
+                    available_samples = min(sample_count, len(packed_samples) // 2)
+                    raw_ints = struct.unpack(
+                        f"<{available_samples}h",
+                        packed_samples[: available_samples * 2],
+                    )
+                    for digital_value in raw_ints:
+                        value = digital_to_microvolts(digital_value, baseline, gain)
+                        full_samples.append([value])
+                else:
+                    if len(packed_samples) < sample_count * 1.5:
+                        continue
+
+                    # Decode the 1-channel Format 212 signal
+                    for sample_idx in range(sample_count):
+                        frame = sample_idx // 2
+                        sub_channel = sample_idx % 2
+
+                        if frame * 3 + 2 >= len(packed_samples):
+                            break
+
+                        digital_value = decode212(packed_samples, frame, sub_channel)
+                        value = digital_to_microvolts(digital_value, baseline, gain)
+                        full_samples.append([value])
 
                 actual_sample_count = len(full_samples)
 
@@ -99,7 +116,7 @@ class PecoReader(BaseReader):
                 for start in range(0, actual_sample_count, chunk_size):
                     length = min(chunk_size, actual_sample_count - start)
 
-                    # Only yield full 10-second chunks to maintain standardizations
+                    # Only yield full 10-second chunks to maintain standardization
                     if length == chunk_size:
                         chunk_id = f"{record_id}_{start:07d}"
                         yield ECGRecord(
@@ -107,5 +124,5 @@ class PecoReader(BaseReader):
                             sample_rate=sample_rate,
                             leads=[lead_name],
                             units="uV",
-                            samples=full_samples[start: start + length]
+                            samples=full_samples[start : start + length],
                         )

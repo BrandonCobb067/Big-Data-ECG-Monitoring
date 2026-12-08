@@ -2,6 +2,7 @@ import zipfile
 from pathlib import Path
 from typing import List
 
+
 def decode212(data: bytes, frame: int, channel: int) -> int:
     """
     Decodes Format 212, which packs two signed 12-bit values into three bytes.
@@ -20,6 +21,7 @@ def decode212(data: bytes, frame: int, channel: int) -> int:
 
     return value
 
+
 def digital_to_microvolts(digital_value: int, baseline: int, gain: float) -> float:
     """
     Converts a raw digital integer from a WFDB file into a physical microvolt (uV) measurement.
@@ -30,22 +32,25 @@ def digital_to_microvolts(digital_value: int, baseline: int, gain: float) -> flo
 
     return (digital_value - baseline) / gain * 1000.0
 
-def read_zip_wfdb_header(hf) -> List [str]:
+
+def read_zip_wfdb_header(hf) -> List[str]:
     """
     Reads a WFDB .hea file directly from a zipfile byte stream.
     Decodes from ASCII, strips whitespace, and removes comment lines.
     """
     return [
-        line.decode ("ascii").strip()
+        line.decode("ascii").strip()
         for line in hf
         if line.strip() and not line.decode("ascii").startswith("#")
     ]
+
 
 def get_sorted_zip_entries(zip_source: zipfile.ZipFile) -> List[zipfile.ZipInfo]:
     """
     Returns a deterministically sorted list of files inside a ZIP archive to ensure consistent streaming and parallel partitioning.
     """
-    return sorted(zip_source.infolist(), key = lambda entry: entry.filename)
+    return sorted(zip_source.infolist(), key=lambda entry: entry.filename)
+
 
 def extract_record_id(filepath: str, extension: str) -> str:
     """
@@ -53,7 +58,10 @@ def extract_record_id(filepath: str, extension: str) -> str:
     """
     return filepath.rsplit("/", 1)[-1].replace(extension, "")
 
-def decode_212_signal(packed_samples: bytes, sample_count: int, channel: int, baseline: int, gain: float) -> List[List[float]]:
+
+def decode_212_signal(
+    packed_samples: bytes, sample_count: int, channel: int, baseline: int, gain: float
+) -> List[List[float]]:
     """
     Decodes an entire Format 212 byte stream into a list of microvolt samples.
     """

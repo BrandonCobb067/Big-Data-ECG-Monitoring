@@ -1,14 +1,16 @@
 import math
 from src.models.ecg_record import ECGRecord
 
+
 class CleaningResult:
     def __init__(self, filled_values, flat_leads):
         self.filled_values = filled_values
         self.flat_leads = flat_leads
 
+
 class DataCleaner:
     @staticmethod
-    def clean(record:ECGRecord) -> CleaningResult:
+    def clean(record: ECGRecord) -> CleaningResult:
         samples = record.samples
         filled_values = 0
         flat_leads = 0
@@ -17,7 +19,7 @@ class DataCleaner:
         for lead in range(len(record.leads)):
             missing_values = 0
 
-            for row in samples: 
+            for row in samples:
                 if not math.isfinite(row[lead]):
                     missing_values += 1
 
@@ -47,9 +49,8 @@ class DataCleaner:
                     samples[sample][lead] = samples[left][lead]
                 else:
                     difference = samples[right][lead] - samples[left][lead]
-                    samples[sample][lead] = (
-                        samples[left][lead]
-                        + difference * (sample - left) / (right - left)
+                    samples[sample][lead] = samples[left][lead] + difference * (sample - left) / (
+                        right - left
                     )
 
             minimum = float("inf")

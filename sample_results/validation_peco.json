@@ -1,0 +1,14 @@
+{
+  "dataset": "peco",
+  "paired_records": 1502,
+  "signal_fidelity": {
+    "mean_prd_vs_raw_pct": 32.056,
+    "mean_prd_vs_baseline_corrected_pct": 23.676,
+    "mean_pearson_r": 0.9928,
+    "mean_hr_error_bpm": 0.401
+  },
+  "pytorch_classification": {
+    "skipped": true,
+    "reason": "No ground-truth labels found in MongoDB documents."
+  }
+}

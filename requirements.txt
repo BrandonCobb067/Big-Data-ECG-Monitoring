@@ -1,0 +1,11 @@
+aiokafka
+numpy
+openpyxl
+pandas
+pyarrow
+pymongo
+pyspark==4.3.0
+ruff
+scikit-learn
+scipy
+torch

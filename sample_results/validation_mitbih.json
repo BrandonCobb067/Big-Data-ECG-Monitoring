@@ -1,0 +1,14 @@
+{
+  "dataset": "mitbih",
+  "paired_records": 2000,
+  "signal_fidelity": {
+    "mean_prd_vs_raw_pct": 33.114,
+    "mean_prd_vs_baseline_corrected_pct": 15.52,
+    "mean_pearson_r": 0.9933,
+    "mean_hr_error_bpm": 0.633
+  },
+  "pytorch_classification": {
+    "skipped": true,
+    "reason": "No ground-truth labels found in MongoDB documents."
+  }
+}

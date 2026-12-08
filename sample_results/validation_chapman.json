@@ -1,0 +1,22 @@
+{
+  "dataset": "chapman",
+  "paired_records": 2000,
+  "signal_fidelity": {
+    "mean_prd_vs_raw_pct": 30.915,
+    "mean_prd_vs_baseline_corrected_pct": 14.538,
+    "mean_pearson_r": 0.9913,
+    "mean_hr_error_bpm": 0.939
+  },
+  "pytorch_classification": {
+    "skipped": false,
+    "device": "cpu",
+    "num_classes": 9,
+    "test_samples": 500,
+    "pipeline_a_accuracy": 0.782,
+    "pipeline_b_accuracy": 0.802,
+    "accuracy_delta": -0.02,
+    "pipeline_a_macro_f1": 0.4343,
+    "pipeline_b_macro_f1": 0.4543,
+    "macro_f1_delta": -0.02
+  }
+}

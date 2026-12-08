@@ -2,12 +2,18 @@ import zipfile
 from pathlib import Path
 from src.readers.base_reader import BaseReader
 from src.models.ecg_record import ECGRecord
-from src.utils import get_sorted_zip_entries, extract_record_id, read_zip_wfdb_header, decode_212_signal
+from src.utils import (
+    get_sorted_zip_entries,
+    extract_record_id,
+    read_zip_wfdb_header,
+    decode_212_signal,
+)
 
-class MitBihReader (BaseReader):
+
+class MitBihReader(BaseReader):
     LEADS = ["MLII"]
 
-    def __init__ (self, raw_zip_path: str):
+    def __init__(self, raw_zip_path: str):
         self.raw_zip_path = Path(raw_zip_path)
 
     def yield_chunks(self):
@@ -19,7 +25,7 @@ class MitBihReader (BaseReader):
             # Sort to ensure consistent processing order
             entries = get_sorted_zip_entries(source)
 
-            # Iterate through the zip archive looking for header files 
+            # Iterate through the zip archive looking for header files
             for entry in entries:
                 if entry.is_dir() or not entry.filename.endswith(".hea"):
                     continue
@@ -38,8 +44,8 @@ class MitBihReader (BaseReader):
                 header = lines[0].split()
                 sample_count = int(header[3])
 
-                # Verify the 2-channel 360Hz format 
-                if header[1] != "2" or header [2] != "360":
+                # Verify the 2-channel 360Hz format
+                if header[1] != "2" or header[2] != "360":
                     continue
 
                 fields = [lines[1].split(), lines[2].split()]
@@ -52,7 +58,7 @@ class MitBihReader (BaseReader):
                         selected_channel = channel
 
                 if selected_channel < 0:
-                    continue # Skip records without the MLII lead
+                    continue  # Skip records without the MLII lead
 
                 # Find and read the corresponding binary .dat file
                 dat_filename = entry.filename.replace(".hea", ".dat")
@@ -72,7 +78,9 @@ class MitBihReader (BaseReader):
                 samples = []
 
                 # Extract the digital values and scale them to microvolts (uV)
-                samples = decode_212_signal(packed_samples, sample_count, selected_channel, baseline, gain)
+                samples = decode_212_signal(
+                    packed_samples, sample_count, selected_channel, baseline, gain
+                )
 
                 # Slice into 10-second chunks (3600 samples at 360 Hz)
                 for start in range(0, sample_count, 3600):
@@ -85,5 +93,5 @@ class MitBihReader (BaseReader):
                             sample_rate=360,
                             leads=self.LEADS.copy(),
                             units="uV",
-                            samples=samples[start:start + length]
+                            samples=samples[start : start + length],
                         )
